@@ -1,0 +1,144 @@
+name: Build TV APK 4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get OpenTikTok 1.2.0 source
+        uses: actions/checkout@v4
+        with:
+          repository: y4z1c1/opentiktok
+          ref: 34a36a9e3673552f717ae71aa0bc2df428fba54b
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Patch app
+        run: |
+          python3 - <<'PY'
+          p = 'app/src/main/assets/tv.js'
+          s = open(p, encoding='utf-8').read()
+
+          def add_before(marker, text):
+              global s
+              assert s.count(marker) == 1, marker
+              s = s.replace(marker, text + marker)
+
+          add_before("  `;\n\n  /** Things a mouse",
+              '    [data-e2e="nav-messages"], [class*="SideNavPlaceholder"] a[href*="/messages"],\n'
+              '    [data-e2e="dm-new-conversation-item"] { display: none !important; }\n')
+
+          add_before("  // The app shows a loading screen until",
+              "  setInterval(() => {\n"
+              "    if (location.pathname.includes('/messages')) location.replace('/foryou');\n"
+              "  }, 250);\n\n")
+
+          add_before("  // The app shows a loading screen until",
+              "  // A video picked on a profile (posts, likes, saved) opens as a page of its own.\n"
+              "  addEventListener('click', e => {\n"
+              "    if (!/^\\/(@|search)/.test(location.pathname) || /\\/(video|photo)\\//.test(location.pathname)) return;\n"
+              "    const link = e.target.closest?.('a[href*=\"/video/\"], a[href*=\"/photo/\"]');\n"
+              "    if (!link) return;\n"
+              "    e.preventDefault();\n"
+              "    e.stopImmediatePropagation();\n"
+              "    location.assign(link.href);\n"
+              "  }, true);\n\n")
+
+          code = r"""  // Only what's useful on a TV stays: For You and the profile.
+            const DROP_NAV = ['explore', 'following', 'friends', 'live', 'upload', 'messages', 'activity', 'inbox', 'more']
+              .map(n => `[data-e2e="nav-${n}"]`).join(', ');
+            const DROP_TEXT = /^(explore|following|friends|live|upload|messages|activity|notifications|more|get app|استكشاف|أتابعه|متابعة|الأصدقاء|مباشر|البث المباشر|تحميل|رفع|الرسائل|النشاط|الإشعارات|المزيد)\s*\d*\+?$/i;
+            const DROP_PATH = /^\/(explore|following|friends|live|upload|tiktokstudio|messages)(\/|$)|^\/@[^/]+\/live/;
+            setInterval(() => {
+              if (DROP_PATH.test(location.pathname)) return location.replace('/foryou');
+              for (const el of document.querySelectorAll('[class*="SideNavPlaceholder"] :is(a, button, [data-e2e^="nav-"])')) {
+                if (el.matches(DROP_NAV) || DROP_TEXT.test(el.textContent.trim()) || DROP_PATH.test(el.getAttribute('href') || '')) {
+                  el.style.setProperty('display', 'none', 'important');
+                }
+              }
+            }, 300);
+          """
+          add_before("  // The app shows a loading screen until", code + "\n")
+
+          # Profile: only the liked videos, opened by itself.
+          code = r"""  let likedOn = '';
+            setInterval(() => {
+              if (!/^\/@[^/]+\/?$/.test(location.pathname)) { likedOn = ''; return; }
+              const tabs = [...document.querySelectorAll('[role="tab"], [data-e2e$="-tab"]')];
+              const liked = tabs.find(t => t.matches('[data-e2e="liked-tab"]') || /^(liked|أعجبني|الإعجابات|تسجيلات الإعجاب)$/i.test(t.textContent.trim()));
+              if (!liked) return;
+              for (const t of tabs) {
+                if (t !== liked && !t.contains(liked) && !liked.contains(t)) t.style.setProperty('display', 'none', 'important');
+              }
+              if (likedOn !== location.pathname) { likedOn = location.pathname; liked.click(); }
+            }, 400);
+          """
+          add_before("  // The app shows a loading screen until", code + "\n")
+
+          # Lighter: don't search the whole page again on every key and tick.
+          def swap(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+
+          swap("const clickables = (root, onScreen = false) => {", "const findClickables = (root, onScreen = false) => {")
+          add_before("  /** The pop-up on top, if any: the cookie",
+              "  let cache = null;\n"
+              "  const clickables = (root, onScreen = false) => {\n"
+              "    if (root !== document.body || onScreen) return findClickables(root, onScreen);\n"
+              "    const now = performance.now();\n"
+              "    if (!cache || cache.url !== location.href || now - cache.at > 1500 || !cache.items.every(el => el.isConnected)) {\n"
+              "      cache = { url: location.href, at: now, items: findClickables(root) };\n"
+              "    }\n"
+              "    return cache.items;\n"
+              "  };\n\n")
+          add_before("  `;\n\n  /** Things a mouse",
+              '    #falcon-ring { transition: none !important; box-shadow: none !important; }\n'
+              '    [id^="main-content"] * { transition: none !important; backdrop-filter: none !important; }\n')
+
+          # No share buttons.
+          s = s.replace("'favorite-icon', 'share-icon'];", "'favorite-icon'];")
+          add_before("  `;\n\n  /** Things a mouse", '    [data-e2e="share-icon"] { display: none !important; }\n')
+          open(p, 'w', encoding='utf-8').write(s)
+
+          # The fast player: no share and no second feed.
+          p = 'app/src/main/assets/lean.js'
+          s = open(p, encoding='utf-8').read()
+          old = "const RAIL = ['author', 'like', 'comments', 'share', 'mine', 'auto'];"
+          assert s.count(old) == 1
+          s = s.replace(old, "const RAIL = ['author', 'like', 'comments', 'auto'];")
+          add_before(":host { all: initial; }", ".act.share, .act.mine { display: none !important; }\n    ")
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+
+      # The same signing key for later builds, so they install over this one.
+      - uses: actions/cache@v4
+        with:
+          path: tv.keystore
+          key: tv-signing-key
+
+      - name: Signing key
+        run: |
+          test -f tv.keystore || keytool -genkeypair -keystore tv.keystore -storepass android -keypass android -alias tv -keyalg RSA -keysize 2048 -validity 10000 -dname CN=tv
+          printf 'storeFile=%s\nstorePassword=android\nkeyAlias=tv\nkeyPassword=android\n' "$PWD/tv.keystore" > keystore.properties
+
+      - run: ./gradlew assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TikTok-TV
+          path: app/build/outputs/apk/release/*.apk

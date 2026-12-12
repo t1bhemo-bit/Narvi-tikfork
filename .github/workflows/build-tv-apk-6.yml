@@ -149,6 +149,10 @@ jobs:
           old = "  const onFeed = () => FEED.test(location.pathname);"
           assert s.count(old) == 1
           s = s.replace(old, "  const onFeed = () => FEED.test(location.pathname) || (likedSession && /^\\/@[^/]+\\/?$/.test(location.pathname));")
+          old_give_up = "    if (onFeed() && !feed.length && performance.now() - bornAt > GIVE_UP_MS) return giveUp();"
+          assert s.count(old_give_up) == 1
+          s = s.replace(old_give_up, "    if (onFeed() && !likedSession && !feed.length && performance.now() - bornAt > GIVE_UP_MS) return giveUp();")
+
 
           liked_api = r"""
           const profileSecUid = () => {
@@ -220,7 +224,7 @@ jobs:
 
           old = "      if (state !== 'on') return false;"
           assert s.count(old) == 1
-          s = s.replace(old, "      if (likedSession) { closeLiked(); return true; }\n      if (state !== 'on') return false;")
+          s = s.replace(old, "      if (likedSession && state === 'on' && !window.falconTv?.popup?.()) { closeLiked(); return true; }\n      if (state !== 'on') return false;")
 
           old = "    debug: () => ({ state, view, index, items: items.length, feed: feed.length, feedUrl: !!feedUrl, apiFrom: !!apiFrom,"
           assert s.count(old) == 1

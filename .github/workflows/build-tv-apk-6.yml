@@ -88,7 +88,7 @@ jobs:
           # Profile: only the liked videos, opened by itself.
           code = r"""  let likedOn = '';
             setInterval(() => {
-              if (!/^\/@[^/]+\/?$/.test(location.pathname)) { likedOn = ''; return; }
+              if (!/^\/@[^/]+(?:\/liked)?\/?$/.test(location.pathname)) { likedOn = ''; return; }
               const tabs = [...document.querySelectorAll('[role="tab"], [data-e2e$="-tab"]')];
               const liked = tabs.find(t => t.matches('[data-e2e="liked-tab"]') || /^(liked|أعجبني|الإعجابات|تسجيلات الإعجاب)$/i.test(t.textContent.trim()));
               if (!liked) return;
@@ -148,7 +148,7 @@ jobs:
           s = s.replace(marker, liked_state + "\n  " + marker)
           old = "  const onFeed = () => FEED.test(location.pathname);"
           assert s.count(old) == 1
-          s = s.replace(old, "  const onFeed = () => FEED.test(location.pathname) || (likedSession && /^\\/@[^/]+\\/?$/.test(location.pathname));")
+          s = s.replace(old, "  const onFeed = () => FEED.test(location.pathname) || (likedSession && /^\\/@[^/]+(?:\\/liked)?\\/?$/.test(location.pathname));")
           old_give_up = "    if (onFeed() && !feed.length && performance.now() - bornAt > GIVE_UP_MS) return giveUp();"
           assert s.count(old_give_up) == 1
           s = s.replace(old_give_up, "    if (onFeed() && !likedSession && !feed.length && performance.now() - bornAt > GIVE_UP_MS) return giveUp();")

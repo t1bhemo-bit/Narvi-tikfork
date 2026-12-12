@@ -2,6 +2,8 @@ name: Build TV APK 6
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -62,7 +64,9 @@ jobs:
               "    if (!link) return;\n"
               "    e.preventDefault();\n"
               "    e.stopImmediatePropagation();\n"
-              "    location.assign(link.href);\n"
+              "    const id = link.href.match(/\\/video\\/(\\d+)/)?.[1];\n"
+              "    if (id) Promise.resolve(window.falconLean?.openLiked?.(id)).then(ok => { if (!ok) location.assign(link.href); });\n"
+              "    else location.assign(link.href);\n"
               "  }, true);\n\n")
 
           code = r"""  // Only what's useful on a TV stays: For You and the profile.
@@ -133,6 +137,98 @@ jobs:
           s = s.replace(marker, ".act.share, .act.mine { display: none !important; }\n    " + marker)
           open(p, 'w', encoding='utf-8').write(s)
 
+          # Route the profile's Likes list into the native lean player, preserving its order.
+          liked_state = r"""
+          let likedSession = false;
+          let likedReturn = null;
+          const liked = { items: [], seen: new Set(), secUid: '', cursor: 0, more: true, loading: null };
+          """
+          marker = r"  const FEED = /^\/(foryou)?\/?$/;"
+          assert s.count(marker) == 1
+          s = s.replace(marker, liked_state + "\n  " + marker)
+          old = "  const onFeed = () => FEED.test(location.pathname);"
+          assert s.count(old) == 1
+          s = s.replace(old, "  const onFeed = () => FEED.test(location.pathname) || (likedSession && /^\\/@[^/]+\\/?$/.test(location.pathname));")
+
+          liked_api = r"""
+          const profileSecUid = () => {
+            try {
+              const scope = JSON.parse(document.getElementById(DATA).textContent).__DEFAULT_SCOPE__;
+              const detail = scope['webapp.user-detail'] || {};
+              return detail.userInfo?.user?.secUid || detail.user?.secUid || '';
+            } catch (_) { return ''; }
+          };
+          const moreLiked = () => {
+            if (liked.loading || !liked.more || !liked.secUid) return liked.loading || Promise.resolve();
+            return liked.loading = api('/api/favorite/item_list/', {
+              secUid: liked.secUid, count: 30, cursor: liked.cursor, coverFormat: 2
+            }).then(j => {
+              if (!j || !Array.isArray(j.itemList)) { liked.more = false; return; }
+              liked.cursor = j.cursor ?? liked.cursor;
+              liked.more = !!j.hasMore;
+              for (const raw of j.itemList) {
+                const it = toItem(raw);
+                if (it && !liked.seen.has(it.id)) { liked.seen.add(it.id); liked.items.push(it); }
+              }
+              if (items === liked.items) onItems();
+            }).finally(() => { liked.loading = null; });
+          };
+          const closeLiked = () => {
+            if (!likedSession || !likedReturn) return;
+            slots.forEach(v => v.pause());
+            likedSession = false;
+            items = likedReturn.items;
+            home = likedReturn.home;
+            index = likedReturn.index;
+            likedReturn = null;
+            view = 'player';
+            root?.classList.remove('side', 'on-profile');
+            setState('off');
+            tick();
+          };
+          const openLiked = async id => {
+            if (!/^\\/@[^/]+\\/?$/.test(location.pathname)) return false;
+            const secUid = profileSecUid();
+            if (!secUid) return false;
+            if (liked.secUid !== secUid) {
+              liked.items.length = 0;
+              liked.seen.clear();
+              Object.assign(liked, { secUid, cursor: 0, more: true, loading: null });
+            }
+            for (let page = 0; page < 10 && !liked.items.some(it => it.id === String(id)) && liked.more; page++) {
+              await moreLiked();
+            }
+            const at = liked.items.findIndex(it => it.id === String(id));
+            if (at < 0) return false;
+            likedReturn = { items, home, index };
+            likedSession = true;
+            home = items = liked.items;
+            view = 'player';
+            if (!started) started = true;
+            setState('on');
+            show(at);
+            return true;
+          };
+          """
+          marker = "  // ---- TikTok's own player stays quiet on the feed"
+          assert s.count(marker) == 1
+          s = s.replace(marker, liked_api + "\n" + marker)
+
+          old = "  const moreOf = () => (items === feed ? more() : items === mine.items ? moreMine() : morePosts());"
+          assert s.count(old) == 1
+          s = s.replace(old, "  const moreOf = () => (items === feed ? more() : items === liked.items ? moreLiked() : items === mine.items ? moreMine() : morePosts());")
+
+          old = "      if (state !== 'on') return false;"
+          assert s.count(old) == 1
+          s = s.replace(old, "      if (likedSession) { closeLiked(); return true; }\n      if (state !== 'on') return false;")
+
+          old = "    debug: () => ({ state, view, index, items: items.length, feed: feed.length, feedUrl: !!feedUrl, apiFrom: !!apiFrom,"
+          assert s.count(old) == 1
+          s = s.replace(old, "    openLiked,\n    debug: () => ({ state, view, index, items: items.length, feed: feed.length, liked: liked.items.length, likedSession, feedUrl: !!feedUrl, apiFrom: !!apiFrom,")
+          """
+          s = s.replace("  // ---- The buttons beside the video", "  // ---- The buttons beside the video", 1)
+          open(p, 'w', encoding='utf-8').write(s)
+
           # Use WebView's native HTTP-cache quota when the installed provider supports it.
           # Older TV WebView versions safely retain their own automatic cache management.
           p = 'app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt'
@@ -162,6 +258,9 @@ jobs:
         run: |
           node --check app/src/main/assets/tv.js
           node --check app/src/main/assets/lean.js
+          grep -Fq '/api/favorite/item_list/' app/src/main/assets/lean.js
+          grep -Fq 'openLiked' app/src/main/assets/lean.js
+          grep -Fq 'window.falconLean?.openLiked' app/src/main/assets/tv.js
           grep -Fq 'webkit = "1.17.1"' gradle/libs.versions.toml
           grep -Fq 'WebViewFeature.HTTP_CACHE_MANAGER' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
           grep -Fq '200L * 1024L * 1024L' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt

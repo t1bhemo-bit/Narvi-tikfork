@@ -229,8 +229,6 @@ jobs:
           old = "    debug: () => ({ state, view, index, items: items.length, feed: feed.length, feedUrl: !!feedUrl, apiFrom: !!apiFrom,"
           assert s.count(old) == 1
           s = s.replace(old, "    openLiked,\n    debug: () => ({ state, view, index, items: items.length, feed: feed.length, liked: liked.items.length, likedSession, feedUrl: !!feedUrl, apiFrom: !!apiFrom,")
-          """
-          s = s.replace("  // ---- The buttons beside the video", "  // ---- The buttons beside the video", 1)
           open(p, 'w', encoding='utf-8').write(s)
 
           # Use WebView's native HTTP-cache quota when the installed provider supports it.

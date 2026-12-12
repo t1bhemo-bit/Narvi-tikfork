@@ -222,9 +222,9 @@ jobs:
           assert s.count(old) == 1
           s = s.replace(old, "  const moreOf = () => (items === feed ? more() : items === liked.items ? moreLiked() : items === mine.items ? moreMine() : morePosts());")
 
-          old = "      if (state !== 'on') return false;"
+          old = "      if (state !== 'on') return false;\n      if (railAt >= 0) focusRail(-1);"
           assert s.count(old) == 1
-          s = s.replace(old, "      if (likedSession && state === 'on' && !window.falconTv?.popup?.()) { closeLiked(); return true; }\n      if (state !== 'on') return false;")
+          s = s.replace(old, "      if (likedSession && state === 'on' && !window.falconTv?.popup?.()) { closeLiked(); return true; }\n      if (state !== 'on') return false;\n      if (railAt >= 0) focusRail(-1);")
 
           old = "    debug: () => ({ state, view, index, items: items.length, feed: feed.length, feedUrl: !!feedUrl, apiFrom: !!apiFrom,"
           assert s.count(old) == 1

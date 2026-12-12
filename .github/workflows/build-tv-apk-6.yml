@@ -191,7 +191,7 @@ jobs:
             tick();
           };
           const openLiked = async id => {
-            if (!/^\/@[^/]+\/?$/.test(location.pathname)) return false;
+            if (!/^\/@[^/]+(?:\/liked)?\/?$/.test(location.pathname)) return false;
             const secUid = profileSecUid();
             if (!secUid) return false;
             if (liked.secUid !== secUid) {

@@ -222,9 +222,14 @@ jobs:
           assert s.count(old) == 1
           s = s.replace(old, "  const moreOf = () => (items === feed ? more() : items === liked.items ? moreLiked() : items === mine.items ? moreMine() : morePosts());")
 
-          old = "      if (state !== 'on') return false;\n      if (railAt >= 0) focusRail(-1);"
-          assert s.count(old) == 1
-          s = s.replace(old, "      if (likedSession && state === 'on' && !window.falconTv?.popup?.()) { closeLiked(); return true; }\n      if (state !== 'on') return false;\n      if (railAt >= 0) focusRail(-1);")
+          back_marker = "    back() {"
+          back_start = s.index(back_marker)
+          back_end = s.index("    /** The remote's play/pause key.", back_start)
+          back_code = s[back_start:back_end]
+          old = "      if (state !== 'on') return false;"
+          assert back_code.count(old) == 1
+          back_code = back_code.replace(old, "      if (likedSession && state === 'on' && !window.falconTv?.popup?.()) { closeLiked(); return true; }\n" + old, 1)
+          s = s[:back_start] + back_code + s[back_end:]
 
           old = "    debug: () => ({ state, view, index, items: items.length, feed: feed.length, feedUrl: !!feedUrl, apiFrom: !!apiFrom,"
           assert s.count(old) == 1

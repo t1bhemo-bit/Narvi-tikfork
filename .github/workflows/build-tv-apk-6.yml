@@ -134,11 +134,14 @@ jobs:
           };
 
           """)
-          add_before("    if (!isWatching()) {",
-              "    if (likedGrid()) {\n"
-              "      const items = likedVideoStops();\n"
-              "      return { layer: document, items, start: (items.includes(focused) ? focused : null) || items.find(visible) || items[0] };\n"
-              "    }\n")
+          swap("""    if (!isWatching()) {
+      const items = clickables(document.body);""",
+              """    if (likedGrid()) {
+      const items = likedVideoStops();
+      return { layer: document, items, start: (items.includes(focused) ? focused : null) || items.find(visible) || items[0] };
+    }
+    if (!isWatching()) {
+      const items = clickables(document.body);""")
 
           add_before("  `;\n\n  /** Things a mouse",
               '    #falcon-ring { transition: none !important; box-shadow: none !important; }\n'

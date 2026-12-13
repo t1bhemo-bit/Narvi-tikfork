@@ -134,8 +134,11 @@ jobs:
           };
 
           """)
-          swap("    if (!isWatching()) {",
-              "    if (likedGrid()) {\\n      const items = likedVideoStops();\\n      return { layer: document, items, start: (items.includes(focused) ? focused : null) || items.find(visible) || items[0] };\\n    }\\n    if (!isWatching()) {")
+          add_before("    if (!isWatching()) {",
+              "    if (likedGrid()) {\n"
+              "      const items = likedVideoStops();\n"
+              "      return { layer: document, items, start: (items.includes(focused) ? focused : null) || items.find(visible) || items[0] };\n"
+              "    }\n")
 
           add_before("  `;\n\n  /** Things a mouse",
               '    #falcon-ring { transition: none !important; box-shadow: none !important; }\n'

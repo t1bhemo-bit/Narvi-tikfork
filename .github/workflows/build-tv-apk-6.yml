@@ -117,6 +117,26 @@ jobs:
               "    }\n"
               "    return cache.items;\n"
               "  };\n\n")
+          # Likes is a video grid, not a generic page of pointer targets. Make the actual
+          # video/photo anchors the D-pad stops so arrows move focus card-to-card.
+          add_before("  /** Where the ring can go right now, and where it starts. */", r"""
+          const likedGrid = () => /^\\/@[^/]+\\/liked\\/?$/.test(location.pathname);
+          const likedVideoStops = () => {
+            const links = [...document.querySelectorAll('a[href*="/video/"], a[href*="/photo/"]')]
+              .filter(el => rendered(el) && !el.matches('[disabled], [aria-disabled="true"]'));
+            const seen = new Set();
+            return links.filter(el => {
+              const href = el.href;
+              if (!href || seen.has(href)) return false;
+              seen.add(href);
+              return true;
+            });
+          };
+
+          """)
+          swap("    if (!isWatching()) {\\n      const items = clickables(document.body);",
+              "    if (likedGrid()) {\\n      const items = likedVideoStops();\\n      return { layer: document, items, start: (items.includes(focused) ? focused : null) || items.find(visible) || items[0] };\\n    }\\n    if (!isWatching()) {\\n      const items = clickables(document.body);")
+
           add_before("  `;\n\n  /** Things a mouse",
               '    #falcon-ring { transition: none !important; box-shadow: none !important; }\n'
               '    [id^="main-content"] * { transition: none !important; backdrop-filter: none !important; }\n')

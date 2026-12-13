@@ -32,13 +32,6 @@ jobs:
       - name: Patch app
         run: |
           python3 - <<'PY'
-          # Upgrade AndroidX WebKit for the supported HTTP-cache quota API.
-          p = 'gradle/libs.versions.toml'
-          s = open(p, encoding='utf-8').read()
-          assert s.count('webkit = \"1.14.0\"') == 1
-          s = s.replace('webkit = \"1.14.0\"', 'webkit = \"1.17.1\"')
-          open(p, 'w', encoding='utf-8').write(s)
-
           p = 'app/src/main/assets/tv.js'
           s = open(p, encoding='utf-8').read()
 
@@ -282,28 +275,16 @@ jobs:
           s = s.replace(old, "    openLiked,\n    debug: () => ({ state, view, index, items: items.length, feed: feed.length, liked: liked.items.length, likedSession, feedUrl: !!feedUrl, apiFrom: !!apiFrom,")
           open(p, 'w', encoding='utf-8').write(s)
 
-          # Use WebView's native HTTP-cache quota when the installed provider supports it.
-          # Older TV WebView versions safely retain their own automatic cache management.
+          # Clear the WebView HTTP/resource cache only on explicit app exit.
           p = 'app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt'
           s = open(p, encoding='utf-8').read()
-          web_end_marker = '            webChromeClient = WebChromeClient()\n        }\n'
-          assert s.count(web_end_marker) == 1
-          cache_setup = '''            // Prefer a modest 200 MiB HTTP-cache quota on supported WebView versions.
-                  // WebView may clamp quotas to provider-supported minimum/maximum values.
-                  // If the provider raises the requested quota above 300 MiB, request 300 MiB instead.
-                  // This controls HTTP cache only, not cookies, DOM storage, or all app files.
-                  if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
-                      WebViewFeature.isFeatureSupported(WebViewFeature.HTTP_CACHE_MANAGER)) {
-                      runCatching {
-                          val httpCache = WebViewCompat.getProfile(web).httpCache
-                          httpCache.setQuotaBytes(200L * 1024L * 1024L)
-                          if (httpCache.quotaBytes > 300L * 1024L * 1024L) {
-                              httpCache.setQuotaBytes(300L * 1024L * 1024L)
-                          }
-                      }
-                  }
-          '''
-          s = s.replace(web_end_marker, web_end_marker + cache_setup)
+          old = '            else -> finish()'
+          assert s.count(old) == 1
+          s = s.replace(old, '''            else -> {
+                      web.stopLoading()
+                      web.clearCache(true)
+                      finish()
+                  }''')
           open(p, 'w', encoding='utf-8').write(s)
           PY
 
@@ -317,11 +298,8 @@ jobs:
           grep -Fq 'window.falconLean?.openLiked' app/src/main/assets/tv.js
           grep -Fq 'const likedTile' app/src/main/assets/tv.js
           grep -Fq 'a[href*="/video/"]' app/src/main/assets/tv.js
-          grep -Fq 'webkit = "1.17.1"' gradle/libs.versions.toml
-          grep -Fq 'WebViewFeature.HTTP_CACHE_MANAGER' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
-          grep -Fq '200L * 1024L * 1024L' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
-          grep -Fq '300L * 1024L * 1024L' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
-          ! grep -Eq 'webViewCacheBytes|WEBVIEW_CACHE_LIMIT_BYTES|clearCache\(true\)' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
+          grep -Fq 'web.clearCache(true)' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
+          ! grep -Fq 'HTTP_CACHE_MANAGER' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
 
       # The same signing key for later builds, so they install over this one.
       - uses: actions/cache@v4

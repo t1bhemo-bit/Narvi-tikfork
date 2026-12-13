@@ -1,4 +1,4 @@
-name: Build TV APK 6
+name: Build TV APK 9
 
 on:
   workflow_dispatch:
@@ -124,6 +124,17 @@ jobs:
           # No share buttons.
           s = s.replace("'favorite-icon', 'share-icon'];", "'favorite-icon'];")
           add_before("  `;\n\n  /** Things a mouse", '    [data-e2e="share-icon"] { display: none !important; }\n')
+
+          # On the Likes grid, OK must activate the video link, not an unrelated nested
+          # profile/action link selected by the generic first-match rule.
+          old = "(el.matches(CONTROLS) || el.matches(DM_ITEM) ? el : el.querySelector('input, button, a[href]') || el).click();"
+          new = """const likedTile = /^\\/@[^/]+\\/liked\\/?$/.test(location.pathname);
+              const videoLink = likedTile && (el.matches('a[href*="/video/"], a[href*="/photo/"]')
+                ? el : el.querySelector('a[href*="/video/"], a[href*="/photo/"]'));
+              (videoLink || (el.matches(CONTROLS) || el.matches(DM_ITEM)
+                ? el : el.querySelector('input, button, a[href]') || el)).click();"""
+          assert s.count(old) == 1
+          s = s.replace(old, new)
           open(p, 'w', encoding='utf-8').write(s)
 
           # The fast player: no share and no second feed.
@@ -164,17 +175,27 @@ jobs:
           };
           const moreLiked = () => {
             if (liked.loading || !liked.more || !liked.secUid) return liked.loading || Promise.resolve();
+            const requestedCursor = liked.cursor;
             return liked.loading = api('/api/favorite/item_list/', {
-              secUid: liked.secUid, count: 30, cursor: liked.cursor, coverFormat: 2
+              secUid: liked.secUid, count: 30, cursor: requestedCursor, coverFormat: 2,
+              post_item_list_request_type: 0, needPinnedItemIds: true, from_page: 'user'
             }).then(j => {
-              if (!j || !Array.isArray(j.itemList)) { liked.more = false; return; }
-              liked.cursor = j.cursor ?? liked.cursor;
-              liked.more = !!j.hasMore;
+              // A transient/blocked response must not permanently mark the Likes list as exhausted.
+              if (!j || !Array.isArray(j.itemList) || (j.statusCode != null && j.statusCode !== 0)) return;
+              const nextCursor = j.cursor ?? j.maxCursor ?? j.cursorStr;
+              if (nextCursor != null && String(nextCursor) !== String(requestedCursor)) liked.cursor = nextCursor;
+              const freshBefore = liked.items.length;
               for (const raw of j.itemList) {
                 const it = toItem(raw);
                 if (it && !liked.seen.has(it.id)) { liked.seen.add(it.id); liked.items.push(it); }
               }
-              if (items === liked.items) onItems();
+              const reportedMore = j.hasMore ?? j.has_more ?? j.hasMoreItems;
+              liked.more = reportedMore == null
+                ? (j.itemList.length > 0 && liked.items.length > freshBefore && nextCursor != null && String(nextCursor) !== String(requestedCursor))
+                : !!reportedMore;
+              if (items === liked.items && liked.items.length > freshBefore) onItems();
+            }).catch(() => {
+              // Keep the cursor and allow a later retry instead of freezing at the first failed page.
             }).finally(() => { liked.loading = null; });
           };
           const closeLiked = () => {
@@ -266,8 +287,11 @@ jobs:
           node --check app/src/main/assets/tv.js
           node --check app/src/main/assets/lean.js
           grep -Fq '/api/favorite/item_list/' app/src/main/assets/lean.js
+          grep -Fq 'post_item_list_request_type' app/src/main/assets/lean.js
           grep -Fq 'openLiked' app/src/main/assets/lean.js
           grep -Fq 'window.falconLean?.openLiked' app/src/main/assets/tv.js
+          grep -Fq 'const likedTile' app/src/main/assets/tv.js
+          grep -Fq 'a[href*="/video/"]' app/src/main/assets/tv.js
           grep -Fq 'webkit = "1.17.1"' gradle/libs.versions.toml
           grep -Fq 'WebViewFeature.HTTP_CACHE_MANAGER' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
           grep -Fq '200L * 1024L * 1024L' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
@@ -289,5 +313,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TikTok-TV-6
+          name: TikTok-TV-9
           path: app/build/outputs/apk/release/*.apk

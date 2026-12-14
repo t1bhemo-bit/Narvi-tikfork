@@ -49,18 +49,7 @@ jobs:
               "    if (location.pathname.includes('/messages')) location.replace('/foryou');\n"
               "  }, 250);\n\n")
 
-          add_before("  // The app shows a loading screen until",
-              "  // A video picked on a profile (posts, likes, saved) opens as a page of its own.\n"
-              "  addEventListener('click', e => {\n"
-              "    if (!/^\\/(@|search)/.test(location.pathname) || /\\/(video|photo)\\//.test(location.pathname)) return;\n"
-              "    const link = e.target.closest?.('a[href*=\"/video/\"], a[href*=\"/photo/\"]');\n"
-              "    if (!link) return;\n"
-              "    e.preventDefault();\n"
-              "    e.stopImmediatePropagation();\n"
-              "    const id = link.href.match(/\\/video\\/(\\d+)/)?.[1];\n"
-              "    if (id) Promise.resolve(window.falconLean?.openLiked?.(id)).then(ok => { if (!ok) return; });\n"
-              "    else location.assign(link.href);\n"
-              "  }, true);\n\n")
+
 
           code = r"""  // Only what's useful on a TV stays: For You and the profile.
             const DROP_NAV = ['explore', 'following', 'friends', 'live', 'upload', 'messages', 'activity', 'inbox', 'more']
@@ -169,11 +158,16 @@ jobs:
           # On the Likes grid, OK must activate the video link, not an unrelated nested
           # profile/action link selected by the generic first-match rule.
           old = "(el.matches(CONTROLS) || el.matches(DM_ITEM) ? el : el.querySelector('input, button, a[href]') || el).click();"
-          new = """const likedTile = likedGrid();
-              const videoLink = likedTile && (el.matches('a[href*="/video/"], a[href*="/photo/"]')
-                ? el : el.querySelector('a[href*="/video/"], a[href*="/photo/"]'));
-              (videoLink || (el.matches(CONTROLS) || el.matches(DM_ITEM)
-                ? el : el.querySelector('input, button, a[href]') || el)).click();"""
+          new = """if (likedGrid()) {
+                // Reproduce a real mouse click at the center of the focused video card.
+                // Hit the actual element under that point so React receives the same bubbling click.
+                const r = el.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                (hit && el.contains(hit) ? hit : el).click();
+              } else {
+                (el.matches(CONTROLS) || el.matches(DM_ITEM)
+                  ? el : el.querySelector('input, button, a[href]') || el).click();
+              }"""
           assert s.count(old) == 1
           s = s.replace(old, new)
           swap("const to = next(focused, s.items, key);",

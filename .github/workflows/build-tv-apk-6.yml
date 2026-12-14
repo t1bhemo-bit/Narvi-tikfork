@@ -58,7 +58,7 @@ jobs:
               "    e.preventDefault();\n"
               "    e.stopImmediatePropagation();\n"
               "    const id = link.href.match(/\\/video\\/(\\d+)/)?.[1];\n"
-              "    if (id) Promise.resolve(window.falconLean?.openLiked?.(id)).then(ok => { if (!ok) location.assign(link.href); });\n"
+              "    if (id) Promise.resolve(window.falconLean?.openLiked?.(id)).then(ok => { if (!ok) return; });\n"
               "    else location.assign(link.href);\n"
               "  }, true);\n\n")
 
@@ -125,6 +125,29 @@ jobs:
               return true;
             });
           };
+          // Navigate Likes cards as a real grid, not arbitrary page scroll targets.
+          const likedGridNext = (from, items, dir) => {
+            const cells = items.map(el => ({ el, r: el.getBoundingClientRect() }))
+              .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
+            const rows = [];
+            for (const cell of cells) {
+              let row = rows.find(x => Math.abs(x.top - cell.r.top) < 14);
+              if (!row) rows.push(row = { top: cell.r.top, cells: [] });
+              row.cells.push(cell);
+            }
+            rows.forEach(row => row.cells.sort((a, b) => a.r.left - b.r.left));
+            const ri = rows.findIndex(row => row.cells.some(x => x.el === from));
+            if (ri < 0) return null;
+            const ci = rows[ri].cells.findIndex(x => x.el === from);
+            if (dir === 'left') return rows[ri].cells[ci - 1]?.el || null;
+            if (dir === 'right') return rows[ri].cells[ci + 1]?.el || null;
+            const target = rows[ri + (dir === 'down' ? 1 : -1)];
+            if (!target) return null;
+            const x = rows[ri].cells[ci].r.left + rows[ri].cells[ci].r.width / 2;
+            return target.cells.reduce((best, item) =>
+              !best || Math.abs(item.r.left + item.r.width / 2 - x) < Math.abs(best.r.left + best.r.width / 2 - x)
+                ? item : best, null)?.el || null;
+          };
 
           """)
           swap("""    if (!isWatching()) {
@@ -146,13 +169,15 @@ jobs:
           # On the Likes grid, OK must activate the video link, not an unrelated nested
           # profile/action link selected by the generic first-match rule.
           old = "(el.matches(CONTROLS) || el.matches(DM_ITEM) ? el : el.querySelector('input, button, a[href]') || el).click();"
-          new = """const likedTile = /^\\/@[^/]+\\/liked\\/?$/.test(location.pathname);
+          new = """const likedTile = likedGrid();
               const videoLink = likedTile && (el.matches('a[href*="/video/"], a[href*="/photo/"]')
                 ? el : el.querySelector('a[href*="/video/"], a[href*="/photo/"]'));
               (videoLink || (el.matches(CONTROLS) || el.matches(DM_ITEM)
                 ? el : el.querySelector('input, button, a[href]') || el)).click();"""
           assert s.count(old) == 1
           s = s.replace(old, new)
+          swap("const to = next(focused, s.items, key);",
+               "const to = likedGrid() ? likedGridNext(focused, s.items, key) : next(focused, s.items, key);")
           open(p, 'w', encoding='utf-8').write(s)
 
           # The fast player: no share and no second feed.
@@ -184,12 +209,18 @@ jobs:
 
 
           liked_api = r"""
-          const profileSecUid = () => {
+          const profileSecUid = async () => {
             try {
-              const scope = JSON.parse(document.getElementById(DATA).textContent).__DEFAULT_SCOPE__;
+              const scope = JSON.parse(document.getElementById(DATA)?.textContent || '{}').__DEFAULT_SCOPE__ || {};
               const detail = scope['webapp.user-detail'] || {};
-              return detail.userInfo?.user?.secUid || detail.user?.secUid || '';
-            } catch (_) { return ''; }
+              const secUid = detail.userInfo?.user?.secUid || detail.user?.secUid || '';
+              if (secUid) return secUid;
+            } catch (_) {}
+            // TikTok sometimes omits user-detail from the profile page payload; resolve it via its API.
+            const handle = location.pathname.match(/^\\/@([^/]+)/)?.[1];
+            if (!handle) return '';
+            const detail = await api('/api/user/detail/', { uniqueId: decodeURIComponent(handle) });
+            return detail?.userInfo?.user?.secUid || detail?.user?.secUid || '';
           };
           const moreLiked = () => {
             if (liked.loading || !liked.more || !liked.secUid) return liked.loading || Promise.resolve();
@@ -231,7 +262,7 @@ jobs:
           };
           const openLiked = async id => {
             if (!/^\/@[^/]+(?:\/liked)?\/?$/.test(location.pathname)) return false;
-            const secUid = profileSecUid();
+            const secUid = await profileSecUid();
             if (!secUid) return false;
             if (liked.secUid !== secUid) {
               liked.items.length = 0;

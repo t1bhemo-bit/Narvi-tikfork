@@ -159,11 +159,17 @@ jobs:
           # profile/action link selected by the generic first-match rule.
           old = "(el.matches(CONTROLS) || el.matches(DM_ITEM) ? el : el.querySelector('input, button, a[href]') || el).click();"
           new = """if (likedGrid()) {
-                // Reproduce a real mouse click at the center of the focused video card.
-                // Hit the actual element under that point so React receives the same bubbling click.
+                // Use the existing Android touch bridge: send a real WebView ACTION_DOWN/ACTION_UP
+                // at the focused card center. This follows the same native input path as a mouse/tap,
+                // instead of HTMLElement.click(), which cannot produce pointer/touch events.
                 const r = el.getBoundingClientRect();
-                const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-                (hit && el.contains(hit) ? hit : el).click();
+                const x = (r.left + r.width / 2).toFixed(1);
+                const y = (r.top + r.height / 2).toFixed(1);
+                const at = `${x} ${y} ${innerWidth}`;
+                try {
+                  window.falconApp?.postMessage(`pointer down ${at}`);
+                  window.falconApp?.postMessage(`pointer up ${at}`);
+                } catch (_) {}
               } else {
                 (el.matches(CONTROLS) || el.matches(DM_ITEM)
                   ? el : el.querySelector('input, button, a[href]') || el).click();
@@ -320,7 +326,8 @@ jobs:
           grep -Fq '/api/favorite/item_list/' app/src/main/assets/lean.js
           grep -Fq 'post_item_list_request_type' app/src/main/assets/lean.js
           grep -Fq 'openLiked' app/src/main/assets/lean.js
-          grep -Fq 'document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)' app/src/main/assets/tv.js
+          grep -Fq 'pointer down ${at}' app/src/main/assets/tv.js
+          grep -Fq 'pointer up ${at}' app/src/main/assets/tv.js
           ! grep -Fq 'window.falconLean?.openLiked' app/src/main/assets/tv.js
           grep -Fq 'web.clearCache(true)' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
           ! grep -Fq 'HTTP_CACHE_MANAGER' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt

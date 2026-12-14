@@ -320,9 +320,8 @@ jobs:
           grep -Fq '/api/favorite/item_list/' app/src/main/assets/lean.js
           grep -Fq 'post_item_list_request_type' app/src/main/assets/lean.js
           grep -Fq 'openLiked' app/src/main/assets/lean.js
-          grep -Fq 'window.falconLean?.openLiked' app/src/main/assets/tv.js
-          grep -Fq 'const likedTile' app/src/main/assets/tv.js
-          grep -Fq 'a[href*="/video/"]' app/src/main/assets/tv.js
+          grep -Fq 'document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)' app/src/main/assets/tv.js
+          ! grep -Fq 'window.falconLean?.openLiked' app/src/main/assets/tv.js
           grep -Fq 'web.clearCache(true)' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
           ! grep -Fq 'HTTP_CACHE_MANAGER' app/src/main/java/dev/yusuf/opentiktok/TikTokActivity.kt
 

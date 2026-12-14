@@ -217,7 +217,7 @@ jobs:
               if (secUid) return secUid;
             } catch (_) {}
             // TikTok sometimes omits user-detail from the profile page payload; resolve it via its API.
-            const handle = location.pathname.match(/^\\/@([^/]+)/)?.[1];
+            const handle = location.pathname.match(/^\/@([^/]+)/)?.[1];
             if (!handle) return '';
             const detail = await api('/api/user/detail/', { uniqueId: decodeURIComponent(handle) });
             return detail?.userInfo?.user?.secUid || detail?.user?.secUid || '';
